@@ -26,9 +26,28 @@ function verifyGate(text: string): string[] {
   const need = (label: string, re: RegExp) => {
     if (!re.test(text)) failures.push(label);
   };
-  need("named data sources", /CoinGecko|Birdeye|Helius|Santiment|LunarCrush/);
-  need("ordered daily checks", /1\) INGEST.*2\) SCORE.*3\) ACT.*4\) ALERT.*5\) OPS/s);
-  need("signal thresholds", />2x 30d median|\+15%|>\$1M|>=7\/10/);
+  // Every named source must appear on its own: one source is not a
+  // research pipeline. Each source is checked individually so a later
+  // edit that drops one fails loudly instead of silently passing.
+  const sources = ["CoinGecko", "Birdeye", "Helius", "Santiment", "LunarCrush"];
+  for (const s of sources) {
+    if (!text.includes(s)) failures.push(`missing data source: ${s}`);
+  }
+  // Each of the five ordered steps must be present, in order.
+  const steps = ["1) INGEST", "2) SCORE", "3) ACT", "4) ALERT", "5) OPS"];
+  let lastIdx = -1;
+  for (const step of steps) {
+    const idx = text.indexOf(step);
+    if (idx === -1) failures.push(`missing step: ${step}`);
+    else if (idx < lastIdx) failures.push(`steps out of order at: ${step}`);
+    else lastIdx = idx;
+  }
+  // Real thresholds: at least three distinct numeric cutoffs must be
+  // stated, otherwise the formula is hand-waving, not a rule.
+  const thresholds = text.match(/>\d+x|\+?\d+%|>\$\d+M|>=\d+\/10|\d+h|\d+ req\/s|\$\d+\/day/g) ?? [];
+  if (new Set(thresholds).size < 3) {
+    failures.push(`only ${new Set(thresholds).size} distinct thresholds, need >= 3`);
+  }
   need("alert routing", /Telegram|Discord|digest/);
   need("alert dedup", /dedupe|cooldown|mute/);
   need("failure handling", /retry|last-good|PagerDuty/);
